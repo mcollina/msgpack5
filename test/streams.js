@@ -634,3 +634,120 @@ test('a decoder built on a wrapped decode function', async function (t) {
     t.assert.deepStrictEqual(values, data)
   }
 })
+
+// The decoder is in object mode, so it is handed whatever was written.
+
+function chunkKinds () {
+  const arrayBuffer = function (buf) {
+    return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length)
+  }
+  const offsetView = function (buf) {
+    // a view in the middle of a larger ArrayBuffer
+    const backing = new Uint8Array(buf.length + 7).fill(0xc1)
+    backing.set(buf, 3)
+    return new Uint8Array(backing.buffer, 3, buf.length)
+  }
+
+  return [
+    ['Uint8Array', function (buf) { return new Uint8Array(buf) }],
+    ['Uint8Array view with an offset', offsetView],
+    ['DataView', function (buf) { return new DataView(arrayBuffer(buf)) }],
+    ['ArrayBuffer', arrayBuffer],
+    ['DynamicBuffer', function (buf) { return new DynamicBuffer(buf) }],
+    ['DynamicBuffer of several buffers', function (buf) {
+      const middle = buf.length >> 1
+      return new DynamicBuffer([buf.subarray(0, middle), buf.subarray(middle)])
+    }],
+    ['partly consumed DynamicBuffer', function (buf) {
+      const list = new DynamicBuffer([Buffer.from([0xc1, 0xc1]), buf])
+      list.consume(2)
+      return list
+    }]
+  ]
+}
+
+for (const [kind, convert] of chunkKinds()) {
+  test('decodes chunks written as ' + kind, async function (t) {
+    const pack = msgpack()
+    const data = [{ hello: 'world', bin: Buffer.from('binary') }, ['a', 'longer string '.repeat(4)], 'str', 42]
+    const encoded = Buffer.concat(data.map(pack.encode))
+
+    // whole, split in the middle of a value, and mixed with plain Buffers
+    const splits = [
+      [convert(encoded)],
+      [convert(encoded.subarray(0, 9)), convert(encoded.subarray(9, 30)), convert(encoded.subarray(30))],
+      [encoded.subarray(0, 9), convert(encoded.subarray(9, 30)), encoded.subarray(30)]
+    ]
+
+    for (const chunks of splits) {
+      const decoder = pack.decoder()
+      const values = collect(decoder)
+
+      const done = once(decoder, 'end')
+      for (const chunk of chunks) decoder.write(chunk)
+      decoder.end()
+      await done
+
+      t.assert.deepStrictEqual(values, data)
+      t.assert.ok(Buffer.isBuffer(values[0].bin), 'binary values are Buffers')
+    }
+  })
+}
+
+test('decodes Uint8Array chunks with a wrapped decode function', async function (t) {
+  const pack = msgpack()
+  const wrapped = {
+    decode: function (buf, state) {
+      return pack.decode(buf, state)
+    },
+    IncompleteBufferError: pack.IncompleteBufferError
+  }
+  const data = [{ hello: 'world' }, 'str']
+  const encoded = Buffer.concat(data.map(pack.encode))
+  const decoder = pack.decoder.call(wrapped)
+  const values = collect(decoder)
+
+  const done = once(decoder, 'end')
+  decoder.write(new Uint8Array(encoded.subarray(0, 4)))
+  decoder.write(new Uint8Array(encoded.subarray(4)))
+  decoder.end()
+  await done
+
+  t.assert.deepStrictEqual(values, data)
+})
+
+test('empty chunks are ignored', async function (t) {
+  const pack = msgpack()
+  const decoder = pack.decoder()
+  const values = collect(decoder)
+  const encoded = pack.encode({ hello: 'world' })
+
+  const done = once(decoder, 'end')
+  decoder.write('')
+  decoder.write(new Uint8Array(0))
+  decoder.write(encoded.subarray(0, 4))
+  decoder.write(new DynamicBuffer())
+  decoder.write(Buffer.alloc(0))
+  decoder.write(encoded.subarray(4))
+  decoder.end()
+  await done
+
+  t.assert.deepStrictEqual(values, [{ hello: 'world' }])
+})
+
+test('a chunk that cannot be read as bytes errors the stream', async function (t) {
+  const pack = msgpack()
+
+  for (const chunk of [{}, true, Symbol('chunk')]) {
+    const decoder = pack.decoder()
+    const values = collect(decoder)
+
+    const failed = once(decoder, 'error')
+    decoder.write(pack.encode({ hello: 'world' }))
+    decoder.write(chunk)
+    const [err] = await failed
+
+    t.assert.ok(err instanceof TypeError)
+    t.assert.deepStrictEqual(values, [{ hello: 'world' }])
+  }
+})
