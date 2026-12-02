@@ -1,9 +1,10 @@
 'use strict'
 
 // Head-to-head encode/decode benchmark. Compares msgpack5 against whatever
-// comparison libraries are installed (msgpackr, msgpack-lite, @msgpack/msgpack)
-// and against JSON. Libraries that are not installed are skipped. Results are
-// reported as ops/sec with ratios relative to msgpack5.
+// comparison libraries are installed (msgpackr, with and without its native
+// msgpackr-extract addon, msgpack-lite, @msgpack/msgpack) and against JSON.
+// Libraries that are not installed are skipped. Results are reported as
+// ops/sec with ratios relative to msgpack5.
 //
 // Usage:
 //   node benchmarks/bench.js                 # all datasets
@@ -24,10 +25,32 @@ function tryRequire (name) {
   try { return require(name) } catch (e) { return null }
 }
 
-const msgpackrModule = tryRequire('msgpackr')
+// msgpackr decides when it is loaded whether to use msgpackr-extract, its
+// optional native addon for decoding strings. Load it twice, as two separate
+// module instances, to measure it both in pure JavaScript and with the addon.
+function loadMsgpackr (native) {
+  const key = 'MSGPACKR_NATIVE_ACCELERATION_DISABLED'
+  const previous = process.env[key]
+  try {
+    const file = require.resolve('msgpackr')
+    delete require.cache[file]
+    if (native) delete process.env[key]
+    else process.env[key] = 'true'
+    const mod = require(file)
+    delete require.cache[file]
+    return new mod.Packr({ useRecords: false })
+  } catch (e) {
+    return null
+  } finally {
+    if (previous === undefined) delete process.env[key]
+    else process.env[key] = previous
+  }
+}
+
 const msgpackLite = tryRequire('msgpack-lite')
 const atMsgpack = tryRequire('@msgpack/msgpack')
-const msgpackrLib = msgpackrModule ? new msgpackrModule.Packr({ useRecords: false }) : null
+const msgpackrLib = loadMsgpackr(false)
+const msgpackrNative = tryRequire('msgpackr-extract') ? loadMsgpackr(true) : null
 
 // Fixed wall-clock budget: count iterations until the budget is spent.
 function bench (fn, src) {
@@ -61,6 +84,7 @@ function num (v, n) { return v == null ? '   n/a' : String(v).padStart(n) }
 const libs = [
   { label: 'msgpack5', encode: msgpack5.encode, decode: msgpack5.decode, ref: true },
   { label: 'msgpackr', encode: msgpackrLib && msgpackrLib.pack.bind(msgpackrLib), decode: msgpackrLib && msgpackrLib.unpack.bind(msgpackrLib), ref: true },
+  { label: 'msgpackr+extract', encode: msgpackrNative && msgpackrNative.pack.bind(msgpackrNative), decode: msgpackrNative && msgpackrNative.unpack.bind(msgpackrNative), ref: true },
   { label: 'msgpack-lite', encode: msgpackLite && msgpackLite.encode, decode: msgpackLite && msgpackLite.decode, ref: false },
   { label: '@msgpack/msgpack', encode: atMsgpack && atMsgpack.encode, decode: atMsgpack && atMsgpack.decode, ref: false },
   { label: 'JSON', encode: JSON.stringify, decode: JSON.parse, ref: false }
@@ -83,7 +107,7 @@ for (const file of files) {
     const ratioE = r.encodeOps != null && m5.encodeOps ? (r.encodeOps / m5.encodeOps).toFixed(3) : '  -'
     const ratioD = r.decodeOps != null && m5.decodeOps ? (r.decodeOps / m5.decodeOps).toFixed(3) : '  -'
     console.log(
-      pad(lib.label, 16) +
+      pad(lib.label, 17) +
       ' | encode ' + num(r.encodeOps, 8) +
       ' | decode ' + num(r.decodeOps, 8) +
       ' | ratio ' + ratioE + '/' + ratioD +
