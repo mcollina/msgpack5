@@ -377,3 +377,260 @@ test('encoder pack null', async function (t) {
   encoder.end()
   await done
 })
+
+function collect (decoder) {
+  const values = []
+  decoder.on('data', function (value) {
+    values.push(value)
+  })
+  return values
+}
+
+test('several values in one chunk', async function (t) {
+  const pack = msgpack()
+  const decoder = pack.decoder()
+  const data = [{ hello: 'world' }, [1, 2, 3], 'str', 42, { nested: { list: ['a', 'b'] } }, Buffer.from('bin')]
+  const values = collect(decoder)
+
+  const done = once(decoder, 'end')
+  decoder.end(Buffer.concat(data.map(pack.encode)))
+  await done
+
+  t.assert.deepStrictEqual(values, data)
+})
+
+test('a chunk ending in the middle of a value, at every position', async function (t) {
+  const pack = msgpack()
+  const data = [{ hello: 'world', list: [1, 'two', { three: 3 }] }, 'x'.repeat(40), [[], {}, [null]], { last: true }]
+  const encoded = Buffer.concat(data.map(pack.encode))
+
+  for (let cut = 0; cut <= encoded.length; cut++) {
+    const decoder = pack.decoder()
+    const values = collect(decoder)
+
+    const done = once(decoder, 'end')
+    decoder.write(encoded.subarray(0, cut))
+    decoder.write(encoded.subarray(cut))
+    decoder.end()
+    await done
+
+    t.assert.deepStrictEqual(values, data, 'split at ' + cut)
+  }
+})
+
+test('values in a chunk are wrapped when asked', async function (t) {
+  const pack = msgpack()
+  const decoder = pack.decoder({ wrap: true })
+  const values = collect(decoder)
+
+  const done = once(decoder, 'end')
+  decoder.end(Buffer.concat([pack.encode(null), pack.encode(1), pack.encode(null)]))
+  await done
+
+  t.assert.deepStrictEqual(values, [{ value: null }, { value: 1 }, { value: null }])
+})
+
+test('values before a malformed one in the same chunk are emitted', async function (t) {
+  const pack = msgpack()
+  const decoder = pack.decoder()
+  const values = collect(decoder)
+
+  const failed = once(decoder, 'error')
+  decoder.write(Buffer.concat([pack.encode({ a: 1 }), pack.encode([1, 2]), Buffer.from([0x92, 0x01, 0xc1]), pack.encode('unreached')]))
+  const [err] = await failed
+
+  t.assert.strictEqual(err.message, '0xc1 is a reserved MessagePack byte')
+  t.assert.deepStrictEqual(values, [{ a: 1 }, [1, 2]])
+})
+
+test('decoding limits apply to values decoded from a single chunk', async function (t) {
+  const pack = msgpack({ maxDepth: 2, maxArrayLength: 3 })
+
+  for (const [bytes, message] of [
+    [[0x91, 0x91, 0x91, 0x01], 'Maximum decode depth exceeded'],
+    [[0x94, 0x01, 0x02, 0x03, 0x04], 'array length 4 exceeds configured limit of 3']
+  ]) {
+    const decoder = pack.decoder()
+    const values = collect(decoder)
+
+    const failed = once(decoder, 'error')
+    decoder.write(Buffer.concat([pack.encode([1]), Buffer.from(bytes)]))
+    const [err] = await failed
+
+    t.assert.strictEqual(err.message, message)
+    t.assert.deepStrictEqual(values, [[1]])
+  }
+})
+
+test('each extension value is decoded once, however the chunks fall', async function (t) {
+  const pack = msgpack()
+  let decodeCalls = 0
+
+  function MyType (value) {
+    this.value = value
+  }
+
+  pack.register(0x42, MyType, function (obj) {
+    return Buffer.from([obj.value])
+  }, function (buf) {
+    decodeCalls++
+    return buf.readUInt8(0)
+  })
+
+  const items = []
+  for (let i = 0; i < 20; i++) items.push(new MyType(i))
+  const expected = items.map(function (item) { return item.value })
+  const encoded = Buffer.concat([pack.encode(items), pack.encode(items)])
+
+  for (let cut = 0; cut <= encoded.length; cut++) {
+    const decoder = pack.decoder()
+    const values = collect(decoder)
+    decodeCalls = 0
+
+    const done = once(decoder, 'end')
+    decoder.write(encoded.subarray(0, cut))
+    decoder.write(encoded.subarray(cut))
+    decoder.end()
+    await done
+
+    t.assert.deepStrictEqual(values, [expected, expected], 'split at ' + cut)
+    t.assert.strictEqual(decodeCalls, 2 * items.length, 'split at ' + cut)
+  }
+})
+
+test('an extension decoder may call decode while a stream is decoding', async function (t) {
+  const pack = msgpack()
+
+  function Wrapped (value) {
+    this.value = value
+  }
+
+  pack.register(0x42, Wrapped, function (obj) {
+    return pack.encode(obj.value)
+  }, function (buf) {
+    return new Wrapped(pack.decode(buf))
+  })
+
+  const data = [new Wrapped({ inner: 'value' }), 'a string after the extension', { key: 'value' }]
+  const encoded = pack.encode(data)
+
+  // in one chunk, and split so the incremental decoder takes over
+  for (const chunks of [[encoded], [encoded.subarray(0, 1), encoded.subarray(1)]]) {
+    const decoder = pack.decoder()
+    const values = collect(decoder)
+
+    const done = once(decoder, 'end')
+    for (const chunk of chunks) decoder.write(chunk)
+    decoder.end()
+    await done
+
+    t.assert.deepStrictEqual(values, [data])
+  }
+})
+
+test('every kind of value, in one chunk and one byte at a time', async function (t) {
+  const pack = msgpack()
+  const manyKeys = {}
+  for (let i = 0; i < 20; i++) manyKeys['key' + i] = i
+  const data = [
+    [null, true, false, 0, 127, 128, 255, 256, 65535, 65536, 4294967295, 4294967296, -1, -32, -33, -128, -129, -32768, -32769, -2147483649, 1.5, 1.1],
+    ['', 'short', 's'.repeat(31), 's'.repeat(32), 's'.repeat(255), 's'.repeat(256), 's'.repeat(70000)],
+    [Buffer.alloc(0), Buffer.alloc(255, 1), Buffer.alloc(256, 2), Buffer.alloc(70000, 3)],
+    [new Date(1e12), new Date(1e12 + 1), new Date(-1e12)],
+    { fixmap: {}, map16: manyKeys, array16: new Array(20).fill(7), nested: [[[{ a: [{}] }]]] },
+    new Map([[1, 'one'], ['two', 2]])
+  ]
+  const encoded = Buffer.concat(data.map(pack.encode))
+
+  for (const chunkSize of [encoded.length, 1]) {
+    const decoder = pack.decoder()
+    const values = collect(decoder)
+
+    const done = once(decoder, 'end')
+    for (let i = 0; i < encoded.length; i += chunkSize) decoder.write(encoded.subarray(i, i + chunkSize))
+    decoder.end()
+    await done
+
+    t.assert.deepStrictEqual(values, data)
+  }
+})
+
+test('values split across chunks are wrapped when asked', async function (t) {
+  const pack = msgpack()
+  const decoder = pack.decoder({ wrap: true })
+  const values = collect(decoder)
+  const encoded = Buffer.concat([pack.encode(null), pack.encode([null, 1]), pack.encode(null)])
+
+  const done = once(decoder, 'end')
+  for (let i = 0; i < encoded.length; i++) decoder.write(encoded.subarray(i, i + 1))
+  decoder.end()
+  await done
+
+  t.assert.deepStrictEqual(values, [{ value: null }, { value: [null, 1] }, { value: null }])
+})
+
+test('decoding limits and malformed input in values split across chunks', async function (t) {
+  const pack = msgpack({ maxDepth: 2, maxArrayLength: 3 })
+
+  for (const [bytes, message] of [
+    [[0x91, 0x91, 0x91, 0x01], 'Maximum decode depth exceeded'],
+    [[0x94, 0x01, 0x02, 0x03, 0x04], 'array length 4 exceeds configured limit of 3'],
+    [[0x92, 0x01, 0xc1], '0xc1 is a reserved MessagePack byte']
+  ]) {
+    const decoder = pack.decoder()
+    const values = collect(decoder)
+    const encoded = Buffer.concat([pack.encode([1]), Buffer.from(bytes)])
+
+    const failed = once(decoder, 'error')
+    for (let i = 0; i < encoded.length && !decoder.destroyed; i++) decoder.write(encoded.subarray(i, i + 1))
+    const [err] = await failed
+
+    t.assert.strictEqual(err.message, message)
+    t.assert.deepStrictEqual(values, [[1]])
+  }
+})
+
+test('many values across chunks of every size', async function (t) {
+  const pack = msgpack()
+  const data = []
+  for (let i = 0; i < 40; i++) {
+    data.push({ id: i, name: 'item-' + i, tags: ['a', 'b'].slice(0, i % 3), note: i % 4 === 0 ? 'n'.repeat(i) : null }, i, 'str' + i)
+  }
+  const encoded = Buffer.concat(data.map(pack.encode))
+
+  for (let chunkSize = 1; chunkSize <= 64; chunkSize++) {
+    const decoder = pack.decoder()
+    const values = collect(decoder)
+
+    const done = once(decoder, 'end')
+    for (let i = 0; i < encoded.length; i += chunkSize) decoder.write(encoded.subarray(i, i + chunkSize))
+    decoder.end()
+    await done
+
+    t.assert.deepStrictEqual(values, data, 'chunks of ' + chunkSize)
+  }
+})
+
+test('a decoder built on a wrapped decode function', async function (t) {
+  const pack = msgpack()
+  const wrapped = {
+    decode: function (buf, state) {
+      return pack.decode(buf, state)
+    },
+    IncompleteBufferError: pack.IncompleteBufferError
+  }
+  const data = [{ a: 1 }, [1, 2, 3], 'str']
+  const encoded = Buffer.concat(data.map(pack.encode))
+
+  for (const chunkSize of [encoded.length, 3]) {
+    const decoder = pack.decoder.call(wrapped)
+    const values = collect(decoder)
+
+    const done = once(decoder, 'end')
+    for (let i = 0; i < encoded.length; i += chunkSize) decoder.write(encoded.subarray(i, i + chunkSize))
+    decoder.end()
+    await done
+
+    t.assert.deepStrictEqual(values, data)
+  }
+})
