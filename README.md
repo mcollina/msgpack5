@@ -214,7 +214,63 @@ Benchmarks
 `benchmarks/` contains a self-contained throughput harness. It compares msgpack5
 against whatever comparison libraries are installed (`msgpackr`, `msgpack-lite`,
 `@msgpack/msgpack`) and against JSON, over generated datasets in
-`benchmarks/data/`.
+`benchmarks/data/`. `msgpackr` is measured twice: in pure JavaScript, and with
+`msgpackr-extract`, the optional native addon it uses to decode strings.
+
+### Results
+
+Operations per second, higher is better, from one `npm run bench` run on an
+Apple M4 Max with Node.js 24.18.0. The libraries were msgpackr 2.1.4 (with
+`useRecords: false`, so it writes standard MessagePack), msgpackr-extract 3.0.7,
+msgpack-lite 0.1.27 and @msgpack/msgpack 3.1.3. Differences of a few percent
+between runs are noise, and results on other hardware, Node.js versions and
+payload shapes will differ.
+
+`sample-large.json` (18 KB of JSON, an array of string-heavy records):
+
+| Library                     | Encode | Decode |
+|-----------------------------|-------:|-------:|
+| msgpack5                    | 41,925 | 36,781 |
+| msgpackr                    | 37,706 | 21,425 |
+| msgpackr + msgpackr-extract | 38,075 | 28,750 |
+| msgpack-lite                | 20,004 |  7,242 |
+| @msgpack/msgpack            | 18,956 | 18,286 |
+| JSON                        | 55,050 | 42,289 |
+
+`example4.json` (13 KB of JSON, nested objects with medium-length strings):
+
+| Library                     | Encode | Decode |
+|-----------------------------|-------:|-------:|
+| msgpack5                    | 54,436 | 47,825 |
+| msgpackr                    | 42,275 | 26,436 |
+| msgpackr + msgpackr-extract | 41,379 | 41,429 |
+| msgpack-lite                | 22,763 |  9,077 |
+| @msgpack/msgpack            | 25,750 | 26,118 |
+| JSON                        | 86,825 | 50,137 |
+
+`example5.json` (210 bytes of JSON, a small shallow object):
+
+| Library                     |    Encode |    Decode |
+|-----------------------------|----------:|----------:|
+| msgpack5                    | 2,334,450 | 2,611,350 |
+| msgpackr                    | 2,366,800 | 2,078,500 |
+| msgpackr + msgpackr-extract | 2,216,575 | 1,894,300 |
+| msgpack-lite                |   892,475 |   451,050 |
+| @msgpack/msgpack            | 1,214,875 | 1,334,700 |
+| JSON                        | 3,160,800 | 2,259,925 |
+
+`mixed.json` (117 KB of JSON, 500 records of numbers and short strings):
+
+| Library                     | Encode | Decode |
+|-----------------------------|-------:|-------:|
+| msgpack5                    |  4,703 |  4,878 |
+| msgpackr                    |  4,114 |  2,883 |
+| msgpackr + msgpackr-extract |  4,182 |  3,038 |
+| msgpack-lite                |  1,918 |    745 |
+| @msgpack/msgpack            |  2,936 |  2,889 |
+| JSON                        |  5,720 |  4,186 |
+
+### Running the benchmarks
 
 ```sh
 npm install          # pulls in the optional comparison libraries
