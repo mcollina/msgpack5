@@ -113,3 +113,21 @@ test('integer-like and __proto__ keys still decode to a plain object', function 
   t.assert.strictEqual(Object.getPrototypeOf(decoded), Object.prototype)
   t.assert.deepStrictEqual(decoded, { 1: 2, b: 1, a: 4 })
 })
+
+test('decoding every truncation of a map with short string keys is incomplete', function (t) {
+  const pack = msgpack()
+  const value = {
+    abc: 1,
+    1: [1.5, -300, 70000, -70000, 200, -100, Math.fround(0.5)],
+    '': null,
+    def: { g: 'h' }
+  }
+  const encoded = pack.encode(value)
+
+  for (let i = 0; i < encoded.length; i++) {
+    t.assert.throws(function () {
+      pack.decode(encoded.subarray(0, i))
+    }, pack.IncompleteBufferError)
+  }
+  t.assert.deepStrictEqual(pack.decode(encoded), value)
+})
