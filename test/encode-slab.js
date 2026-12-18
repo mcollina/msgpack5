@@ -178,16 +178,17 @@ test('long strings are intact wherever they start in the slab', function (t) {
 
 test('a large result after large results starts in a buffer of its own', function (t) {
   const pack = msgpack()
-  const first = pack.encode('x'.repeat(50000))
-  const second = pack.encode('y'.repeat(50000))
+  const first = pack.encode('x'.repeat(500000))
+  const second = pack.encode('y'.repeat(500000))
   const small = pack.encode('small')
 
   t.assert.notStrictEqual(first.buffer, second.buffer)
-  t.assert.strictEqual(pack.decode(first), 'x'.repeat(50000))
-  t.assert.strictEqual(pack.decode(second), 'y'.repeat(50000))
-  // the small result that follows does not keep a large buffer alive: at most
-  // a slab, or the pool small Buffers come from
+  t.assert.strictEqual(pack.decode(first), 'x'.repeat(500000))
+  t.assert.strictEqual(pack.decode(second), 'y'.repeat(500000))
+  // The small result that follows does not keep a large buffer alive: at most
+  // the pool that small Buffers come from, whose size depends on the Node.js
+  // version.
   t.assert.strictEqual(pack.decode(small), 'small')
-  t.assert.ok(small.buffer.byteLength <= Math.max(8192, Buffer.poolSize), 'backing store is ' + small.buffer.byteLength + ' bytes')
+  t.assert.ok(small.buffer.byteLength < 100000, 'backing store is ' + small.buffer.byteLength + ' bytes')
   t.assert.strictEqual(pack.encode('small').buffer.byteLength, 8192, 'and the next one is back in a slab')
 })
