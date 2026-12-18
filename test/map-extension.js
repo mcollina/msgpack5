@@ -280,3 +280,23 @@ test('a Map with string only keys warns once per instance', function (t) {
   msgpack({ mapExtension: TYPE }).encode(new Map([['a', 1]]))
   t.assert.strictEqual(warnings.length, 2)
 })
+
+test('negative and positive extension types are still told apart from the Map type', function (t) {
+  // 0xcd as a signed byte is -51: it must not be taken for type 0x4d, nor the
+  // other way round, in fixext and in ext 8/16/32 headers alike.
+  const pack = msgpack({ mapExtension: TYPE })
+  function Custom (payload) { this.payload = payload }
+  pack.register(0x7f, Custom, function (c) { return c.payload }, function (buf) { return new Custom(Buffer.from(buf)) })
+
+  for (const size of [1, 2, 3, 4, 8, 16, 17, 255, 256, 65535, 65536]) {
+    const value = [new Custom(Buffer.alloc(size, 0x80)), new Map([['k', new Date(1000)]]), new Date(-1)]
+    t.assert.deepStrictEqual(pack.decode(pack.encode(value)), value, 'payload of ' + size)
+  }
+
+  for (const header of [[0xd4, 0xcd, 0x80], [0xc7, 1, 0xcd, 0x80], [0xc8, 0, 1, 0xcd, 0x80], [0xc9, 0, 0, 0, 1, 0xcd, 0x80]]) {
+    t.assert.throws(function () { pack.decode(Buffer.from(header)) }, /unable to find ext type -51/)
+  }
+  for (const header of [[0xd4, TYPE, 0x80], [0xc7, 1, TYPE, 0x80], [0xc8, 0, 1, TYPE, 0x80], [0xc9, 0, 0, 0, 1, TYPE, 0x80]]) {
+    t.assert.deepStrictEqual(pack.decode(Buffer.from(header)), new Map())
+  }
+})
