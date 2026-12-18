@@ -33,6 +33,11 @@ function msgpack (options) {
   validateMaxLength(options.maxArrayLength, 'maxArrayLength')
   validateMaxLength(options.maxMapLength, 'maxMapLength')
 
+  const mapExtension = options.mapExtension
+  if (mapExtension !== undefined && (!Number.isInteger(mapExtension) || mapExtension < 0 || mapExtension > 127)) {
+    throw new TypeError('mapExtension must be an integer between 0 and 127')
+  }
+
   decodingTypes.set(DateCodec.type, DateCodec.decode)
   if (!options.disableTimestampEncoding) {
     encodingTypes.push(DateCodec)
@@ -50,6 +55,7 @@ function msgpack (options) {
   function registerDecoder (type, decode) {
     assert(type >= 0, 'must have a non-negative type')
     assert(decode, 'must have a decode function')
+    assert(type !== mapExtension, 'type ' + type + ' is used by the mapExtension option')
     decodingTypes.set(type, decode)
     return this
   }
@@ -59,6 +65,7 @@ function msgpack (options) {
     assert(encode, 'must have an encode function')
     assert(type >= 0, 'must have a non-negative type')
     assert(decode, 'must have a decode function')
+    assert(type !== mapExtension, 'type ' + type + ' is used by the mapExtension option')
 
     function check (obj) {
       return (obj instanceof constructor)
