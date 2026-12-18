@@ -59,7 +59,25 @@ function payloads (pack) {
       // { __proto__: { x: 1 }, a: 2 }
       Buffer.concat([Buffer.from([0x82]), str('__proto__'), Buffer.from([0x81]), str('x'), Buffer.from([1]), str('a'), Buffer.from([2])]),
       // { a: 1, __proto__: 2, 7: 3 } with an integer key, so a Map
-      Buffer.concat([Buffer.from([0x83]), str('a'), Buffer.from([1]), str('__proto__'), Buffer.from([2, 7, 3])])
+      Buffer.concat([Buffer.from([0x83]), str('a'), Buffer.from([1]), str('__proto__'), Buffer.from([2, 7, 3])]),
+      // Maps next to plain objects, which the mapExtension variant tells apart
+      pack.encode({ m: new Map([['a', 1], ['__proto__', new Map()], ['0', { o: new Map([[1, [new Map([['z', null]])]]]) }]]), o: { b: 2 } }),
+      pack.encode(new Map(new Array(20).fill(0).map((_, i) => ['key' + i, new Map([[i, 'x'.repeat(i * 20)]])]))),
+      // Map extensions (type 0x4d), well formed and not: an empty Map, a map 16
+      // and a map 32 header, a payload that is not a map, an empty payload,
+      // trailing bytes, entries and strings that run past the payload, a
+      // truncated map 16 header, and a nested extension larger than its parent
+      Buffer.from([0xd4, 0x4d, 0x80]),
+      Buffer.from([0xc7, 5, 0x4d, 0xde, 0, 1, 1, 2]),
+      Buffer.from([0xc7, 7, 0x4d, 0xdf, 0, 0, 0, 1, 1, 2]),
+      Buffer.from([0xd4, 0x4d, 0x01]),
+      Buffer.from([0xc7, 0, 0x4d]),
+      Buffer.from([0xd5, 0x4d, 0x80, 0x01]),
+      Buffer.from([0x92, 0xd4, 0x4d, 0x81, 0x01, 0x02]),
+      Buffer.from([0x92, 0xd6, 0x4d, 0x81, 0x01, 0xa5, 0x61, 0x62, 0x63, 0x64]),
+      Buffer.from([0x92, 0xd5, 0x4d, 0xde, 0x00, 0x01, 0x01]),
+      Buffer.from([0x92, 0xd6, 0x4d, 0x81, 0x01, 0xd5, 0x4d, 0x80, 0x01, 0x01]),
+      Buffer.from([0x92, 0xd6, 0x4d, 0x81, 0x01, 0x91, 0x91, 0x01, 0x01])
     ]
   } finally {
     console.warn = noop
@@ -78,7 +96,9 @@ const variants = [
   {},
   { preferMap: true },
   { protoAction: 'remove' },
-  { protoAction: 'ignore' }
+  { protoAction: 'ignore' },
+  { mapExtension: 0x4d },
+  { mapExtension: 0x4d, preferMap: true, maxMapLength: 19 }
 ]
 
 variants.forEach(function (options) {
@@ -175,4 +195,25 @@ test('extension decoders can decode while a decode is in progress', function (t)
     t.assert.deepStrictEqual(entry.envelope.value.get('x'), [1, 2, 3])
     t.assert.deepStrictEqual(entry.after, { b: 'c' }, 'the outer decode carries on where it was')
   })
+})
+
+test('Maps nested past the recursion depth round-trip with mapExtension', function (t) {
+  const pack = msgpack({ mapExtension: 0x4d, maxDepth: DEPTH })
+  let value = new Map([['leaf', { plain: true }]])
+  for (let i = 0; i < DEPTH - 2; i++) value = i % 3 === 0 ? [value] : new Map([['k' + i, value], [i, 'sibling']])
+  const encoded = pack.encode(value)
+
+  t.assert.deepStrictEqual(pack.decode(encoded), value)
+  t.assert.deepStrictEqual(pack.decode(new DynamicBuffer(encoded)), value)
+  t.assert.throws(function () {
+    msgpack({ mapExtension: 0x4d, maxDepth: DEPTH - 2 }).decode(encoded)
+  }, /Maximum decode depth exceeded/)
+
+  // Every byte of the outer Map extension is there, so cutting the buffer
+  // anywhere past its header is incomplete, and never anything else.
+  for (let length = 1; length < encoded.length; length += 7) {
+    t.assert.throws(function () {
+      pack.decode(encoded.subarray(0, length))
+    }, pack.IncompleteBufferError, 'length ' + length)
+  }
 })

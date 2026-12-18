@@ -124,3 +124,70 @@ test('encoding carries on after an encode that threw', function (t) {
   t.assert.deepStrictEqual(pack.decode(pack.encode({ b: 2 })), { b: 2 })
   t.assert.ok(before.equals(copy))
 })
+
+test('Maps encoded as extensions are intact wherever they start in the slab', function (t) {
+  const pack = msgpack({ mapExtension: 0x4d })
+  const results = []
+
+  // Sizes that stay in the slab, move to a new one, and leave it for a buffer
+  // of their own while the entries are being written, with ext 8, 16 and 32
+  // headers that are corrected after the move.
+  for (let round = 0; round < 4; round++) {
+    for (const size of [0, 1, 20, 100, 250, 600, 1500, 2100, 4000, 8100, 9000, 70000]) {
+      const value = { before: round, map: new Map([['text', 'x'.repeat(size)], [size, new Map([['nested', [size]]])]]), after: 'tail' }
+      const encoded = pack.encode(value)
+      results.push({ value, encoded, copy: Buffer.from(encoded) })
+      // Move on in the slab by a varying amount.
+      results.push({ value: 'pad'.repeat(round * 7), encoded: pack.encode('pad'.repeat(round * 7)), copy: null })
+    }
+  }
+
+  for (const { value, encoded, copy } of results) {
+    if (copy !== null) t.assert.ok(encoded.equals(copy), 'not overwritten by a later result')
+    t.assert.deepStrictEqual(pack.decode(encoded), value)
+  }
+})
+
+test('long strings are intact wherever they start in the slab', function (t) {
+  const pack = msgpack()
+  const results = []
+
+  // Long strings are written into the room the writer has left, and written
+  // again after the writer has moved when they turn out not to fit.
+  for (const filler of ['a', '\u00e9', '\u20ac', 'ab\u20ac', 'a'.repeat(200) + '\ud83d\ude00']) {
+    for (const units of [256, 700, 1000, 2000, 2500, 2700, 4000, 8000, 8200, 30000]) {
+      for (const prefix of [0, 1500, 5000]) {
+        const text = filler.repeat(Math.ceil(units / filler.length)).slice(0, units)
+        const value = { prefix: 'p'.repeat(prefix), text, after: [text, 1] }
+        const encoded = pack.encode(value)
+        results.push({ value, encoded, copy: Buffer.from(encoded) })
+      }
+    }
+  }
+
+  for (const { value, encoded, copy } of results) {
+    t.assert.ok(encoded.equals(copy), 'not overwritten by a later result')
+    const decoded = pack.decode(encoded)
+    const text = Buffer.from(value.text).toString() // lone surrogates are replaced
+    t.assert.strictEqual(decoded.prefix, value.prefix)
+    t.assert.strictEqual(decoded.text, text)
+    t.assert.strictEqual(decoded.after[0], text)
+    t.assert.strictEqual(decoded.after[1], 1)
+  }
+})
+
+test('a large result after large results starts in a buffer of its own', function (t) {
+  const pack = msgpack()
+  const first = pack.encode('x'.repeat(50000))
+  const second = pack.encode('y'.repeat(50000))
+  const small = pack.encode('small')
+
+  t.assert.notStrictEqual(first.buffer, second.buffer)
+  t.assert.strictEqual(pack.decode(first), 'x'.repeat(50000))
+  t.assert.strictEqual(pack.decode(second), 'y'.repeat(50000))
+  // the small result that follows does not keep a large buffer alive: at most
+  // a slab, or the pool small Buffers come from
+  t.assert.strictEqual(pack.decode(small), 'small')
+  t.assert.ok(small.buffer.byteLength <= Math.max(8192, Buffer.poolSize), 'backing store is ' + small.buffer.byteLength + ' bytes')
+  t.assert.strictEqual(pack.encode('small').buffer.byteLength, 8192, 'and the next one is back in a slab')
+})
