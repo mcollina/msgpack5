@@ -68,22 +68,8 @@ In the Browser
 
 This library is compatible with [Browserify](http://npm.im/browserify).
 
-If you want to use standalone, grab the file in the `dist` folder of
-this repo, and use in your own HTML page, the module will expose a
-`msgpack5` global.
-
-
-```
-<script type="text/javascript"
-        src="./msgpack5.min.js">
-</script>
-```
-
-### To build
-
-```
-	npm run build
-```
+The standalone bundles that used to be in the `dist` folder are no longer
+shipped: build your own with a bundler such as Browserify.
 
 API
 ---
