@@ -15,21 +15,21 @@ Usage
 -----
 
 ```js
-var msgpack = require('msgpack5')() // namespace our extensions
-  , a       = new MyType(2, 'a')
-  , encode  = msgpack.encode
-  , decode  = msgpack.decode
+const msgpack = require('msgpack5')() // namespace our extensions
+const a = new MyType(2, 'a')
+const encode = msgpack.encode
+const decode = msgpack.decode
 
 msgpack.register(0x42, MyType, mytipeEncode, mytipeDecode)
 
-const hex = encode({ 'hello': 'world' }).toString('hex')
+const hex = encode({ hello: 'world' }).toString('hex')
 console.log(hex)
 // 81a568656c6c6fa5776f726c64
 const obj = decode(Buffer.from(hex, 'hex'))
 console.log(obj)
 // { hello: 'world' }
 
-console.log(decode(encode({ 'hello': 'world' })))
+console.log(decode(encode({ hello: 'world' })))
 // { hello: 'world' }
 console.log(encode(a).toString('hex'))
 // d5426161
@@ -38,23 +38,22 @@ console.log(decode(encode(a)) instanceof MyType)
 console.log(decode(encode(a)))
 // { value: 'a', size: 2 }
 
-function MyType(size, value) {
+function MyType (size, value) {
   this.value = value
-  this.size  = size
+  this.size = size
 }
 
-function mytipeEncode(obj) {
-  var buf = new Buffer(obj.size)
+function mytipeEncode (obj) {
+  const buf = Buffer.alloc(obj.size)
   buf.fill(obj.value)
   return buf
 }
 
-function mytipeDecode(data) {
-  var result = new MyType(data.length, data.toString('utf8', 0, 1))
-    , i
+function mytipeDecode (data) {
+  const result = new MyType(data.length, data.toString('utf8', 0, 1))
 
-  for (i = 0; i < data.length; i++) {
-    if (data.readUInt8(0) != data.readUInt8(i)) {
+  for (let i = 0; i < data.length; i++) {
+    if (data.readUInt8(0) !== data.readUInt8(i)) {
       throw new Error('should all be the same')
     }
   }
@@ -193,20 +192,22 @@ __msgpack5__ can be used as a LevelUp
 [`valueEncoding`](https://github.com/rvagg/node-levelup#leveluplocation-options-callback) straight away:
 
 ```js
-var level = require('level')
-  , pack  = msgpack()
-  , db    = level('foo', {
-      valueEncoding: pack
-    })
-  , obj   = { my: 'obj' }
+const level = require('level')
+const msgpack = require('msgpack5')
+const pack = msgpack()
+const db = level('foo', {
+  valueEncoding: pack
+})
+const obj = { my: 'obj' }
 
-db.put('hello', obj, function(err) {
-  db.get('hello', function(err, result) {
+db.put('hello', obj, function (err) {
+  if (err) throw err
+  db.get('hello', function (err, result) {
+    if (err) throw err
     console.log(result)
     db.close()
   })
 })
-
 ```
 
 Benchmarks
