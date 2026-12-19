@@ -7,7 +7,8 @@
     "test": "standard && tape test/* | tap-mocha-reporter dot",
     "build": "npm run browserify && npm run dist",
     "browserify": "browserify index.js -o dist/msgpack5.js -s msgpack5",
-    "dist": "uglifyjs dist/msgpack5.js -o dist/msgpack5.min.js"
+    "dist": "uglifyjs dist/msgpack5.js -o dist/msgpack5.min.js",
+    "release:build": "npm run build"
   },
   "pre-commit": [
     "test"
