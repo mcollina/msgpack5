@@ -6,6 +6,7 @@ const { once } = require('node:events')
 const { DynamicBuffer } = require('@platformatic/dynamic-buffer')
 const msgpack = require('../')
 const toBuffer = require('../lib/helpers.js').toBuffer
+const byteViewLength = require('../lib/binary.js').byteViewLength
 
 function forgedObject () {
   return JSON.parse('{"readUInt32LE":1,"length":16,"buffer":[]}')
@@ -65,6 +66,15 @@ test('view coercion ignores shadowed buffer metadata', function (t) {
     Object.defineProperty(value, 'byteOffset', { value: 0 })
     Object.defineProperty(value, 'byteLength', { value: 16 })
     t.assert.strictEqual(toBuffer(value).toString('hex'), '010203')
+  }
+})
+
+test('byte view lengths come from internal slots for typed arrays and DataViews', function (t) {
+  const backing = new Uint8Array([9, 1, 2, 3, 9])
+
+  for (const value of [backing.subarray(1, 4), new DataView(backing.buffer, 1, 3)]) {
+    Object.defineProperty(value, 'byteLength', { value: 16 })
+    t.assert.strictEqual(byteViewLength(value), 3)
   }
 })
 
@@ -144,6 +154,19 @@ test('extension encoders must return binary data', function (t) {
   pack.registerEncoder(function (obj) { return obj === value }, function () {
     return { length: 16, buffer: [] }
   })
+
+  t.assert.throws(function () {
+    pack.encode(value)
+  }, /binary data must be a Buffer, Uint8Array, or DynamicBuffer/)
+})
+
+test('objects spoofing the DynamicBuffer marker are not binary', function (t) {
+  const pack = msgpack()
+  const marker = Object.getOwnPropertySymbols(new DynamicBuffer())[0]
+  const fake = { [marker]: true, length: 16, buffers: [] }
+  const value = {}
+
+  pack.registerEncoder(function (obj) { return obj === value }, function () { return fake })
 
   t.assert.throws(function () {
     pack.encode(value)
