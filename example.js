@@ -22,7 +22,7 @@ console.log(encode(a).toString('hex'))
 console.log(decode(encode(a)) instanceof MyType)
 // true
 console.log(decode(encode(a)))
-// { value: 'a', size: 2 }
+// MyType { value: 'a', size: 2 }
 
 function MyType (size, value) {
   this.value = value

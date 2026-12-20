@@ -3,11 +3,11 @@ This file provides guidance to AI coding agents like Claude Code (claude.ai/code
 # Development commands
 
 - Install dependencies: `npm install` (the repository has no lockfile).
-- Run lint and the complete test suite: `npm test` (this runs `standard` then `borp`, the `node:test` runner).
+- Run lint and the complete test suite: `npm test` (this runs `eslint` with the `neostandard` config in `eslint.config.js`, then `borp`, the `node:test` runner).
 - Run tests with coverage: `npm run test:coverage` (runs `c8` over the `borp` suite and reports V8 coverage for `index.js` and `lib/`).
-- Run lint only: `./node_modules/.bin/standard`.
+- Run lint only: `npm run lint`; fix what can be fixed automatically: `npm run lint:fix`.
 - Run one test file: `npx borp test/streams.js` (replace the path with any `test/*.js` file).
-- Benchmark throughput: `npm run bench` (head-to-head vs `msgpackr`, `msgpack-lite`, `@msgpack/msgpack`, and JSON), `npm run bench:stream` (streaming decoder), and `npm run bench:ab` (A/B two checkouts via `AB_OLD`/`AB_NEW`). The comparison libraries are devDependencies, and `benchmarks/` is linted by `standard` as part of `npm test`.
+- Benchmark throughput: `npm run bench` (head-to-head vs `msgpackr`, `msgpack-lite`, `@msgpack/msgpack`, and JSON), `npm run bench:stream` (streaming decoder), and `npm run bench:ab` (A/B two checkouts via `AB_OLD`/`AB_NEW`). The comparison libraries are devDependencies, and `benchmarks/` is linted as part of `npm test`.
 
 CI runs `npm test` on Node.js 22, 24, and 26 on macOS, Windows, and Ubuntu. `@platformatic/dynamic-buffer` requires Node.js >= 22.19.0, so older releases are not supported.
 
