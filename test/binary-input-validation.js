@@ -43,15 +43,17 @@ test('binary lengths come from byte view internal slots', function (t) {
     const pack = msgpack({ compatibilityMode })
     const expected = compatibilityMode ? 'a3010203' : 'c403010203'
 
-    for (const makeValue of [
-      function () { return Buffer.from([1, 2, 3]) },
-      function () { return new Uint8Array([1, 2, 3]) }
-    ]) {
-      for (const length of [-100, 1.5, 1024, 0x100000000]) {
-        const value = makeValue()
-        Object.defineProperty(value, 'length', { value: length })
-        Object.defineProperty(value, 'byteLength', { value: length })
-        t.assert.strictEqual(pack.encode(value).toString('hex'), expected)
+    for (const encode of [pack.encode, pack.encodeShared]) {
+      for (const makeValue of [
+        function () { return Buffer.from([1, 2, 3]) },
+        function () { return new Uint8Array([1, 2, 3]) }
+      ]) {
+        for (const length of [-100, 1.5, 1024, 0x100000000]) {
+          const value = makeValue()
+          Object.defineProperty(value, 'length', { value: length })
+          Object.defineProperty(value, 'byteLength', { value: length })
+          t.assert.strictEqual(encode(value).toString('hex'), expected)
+        }
       }
     }
   }

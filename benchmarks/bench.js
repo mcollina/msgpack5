@@ -83,6 +83,7 @@ function num (v, n) { return v == null ? '   n/a' : String(v).padStart(n) }
 
 const libs = [
   { label: 'msgpack5', encode: msgpack5.encode, decode: msgpack5.decode, ref: true },
+  { label: 'msgpack5 shared', encode: msgpack5.encodeShared, decode: msgpack5.decode, ref: true },
   { label: 'msgpackr', encode: msgpackrLib && msgpackrLib.pack.bind(msgpackrLib), decode: msgpackrLib && msgpackrLib.unpack.bind(msgpackrLib), ref: true },
   { label: 'msgpackr+extract', encode: msgpackrNative && msgpackrNative.pack.bind(msgpackrNative), decode: msgpackrNative && msgpackrNative.unpack.bind(msgpackrNative), ref: true },
   { label: 'msgpack-lite', encode: msgpackLite && msgpackLite.encode, decode: msgpackLite && msgpackLite.decode, ref: false },

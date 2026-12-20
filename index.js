@@ -89,8 +89,11 @@ function msgpack (options) {
     return this
   }
 
+  const encode = buildEncode(encodingTypes, options)
+
   return {
-    encode: buildEncode(encodingTypes, options),
+    encode,
+    encodeShared: encode.shared,
     decode: buildDecode(decodingTypes, options),
     register,
     registerEncoder,

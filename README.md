@@ -71,6 +71,7 @@ API
 
   * <a href="#msgpack"><code><b>msgpack()</b></code></a>
   * <a href="#encode"><code>msgpack().<b>encode()</b></code></a>
+  * <a href="#encodeShared"><code>msgpack().<b>encodeShared()</b></code></a>
   * <a href="#decode"><code>msgpack().<b>decode()</b></code></a>
   * <a href="#registerEncoder"><code>msgpack().<b>registerEncoder()</b></code></a>
   * <a href="#registerDecoder"><code>msgpack().<b>registerDecoder()</b></code></a>
@@ -105,6 +106,22 @@ options:
 ### encode(object)
 
 Encodes `object` in msgpack, returns a `Buffer`.
+
+-------------------------------------------------------
+<a name="encodeShared"></a>
+
+### encodeShared(object)
+
+Encodes `object` in msgpack and returns a `Buffer` view over a reusable,
+instance-owned output buffer. This avoids allocating a new output buffer when
+repeatedly encoding large values of a similar size.
+
+The returned bytes are valid only until the next call to `encodeShared()` on
+the same msgpack instance. Consume them synchronously, or copy them with
+`Buffer.from(result)` before retaining them or passing them to asynchronous
+code. Calls to `encode()` use separate storage and do not invalidate an
+`encodeShared()` result. The instance retains its largest shared output buffer
+until it is garbage-collected.
 
 -------------------------------------------------------
 <a name="decode"></a>
