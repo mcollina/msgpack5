@@ -64,6 +64,41 @@ test('encoding/decoding timestamp 64', async function (t) {
   }
 })
 
+test('Date-like objects are not encoded as timestamps', function (t) {
+  const encoder = msgpack()
+  const value = {
+    getDate: function () { return new Date(0) },
+    valueOf: function () { return Infinity },
+    extra: 1
+  }
+
+  t.assert.strictEqual(encoder.encode(value).toString('hex'), '81a5657874726101')
+})
+
+test('timestamp encoding reads the internal Date value', function (t) {
+  const encoder = msgpack()
+  const value = new Date('0001-01-02T03:04:05.000000000Z')
+  Object.defineProperty(value, 'valueOf', { value: function () { return Infinity } })
+  Object.defineProperty(value, Symbol.toPrimitive, { value: function () { return Infinity } })
+
+  t.assert.strictEqual(encoder.encode(value).toString('hex'), 'c70cff00000000fffffff1886f85a5')
+})
+
+test('invalid Dates are encoded without uninitialized bytes', function (t) {
+  const encoder = msgpack()
+  const original = Buffer.allocUnsafe
+
+  Buffer.allocUnsafe = function (size) {
+    return original.call(Buffer, size).fill(0xaa)
+  }
+
+  try {
+    t.assert.strictEqual(encoder.encode(new Date(NaN)).toString('hex'), 'd6ff00000000')
+  } finally {
+    Buffer.allocUnsafe = original
+  }
+})
+
 test('encoding/decoding timestamp 96', async function (t) {
   const encoder = msgpack()
   const timestamps = [
