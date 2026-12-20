@@ -300,3 +300,29 @@ test('negative and positive extension types are still told apart from the Map ty
     t.assert.deepStrictEqual(pack.decode(Buffer.from(header)), new Map())
   }
 })
+
+test('an extension decoder inside a Map can decode on its own terms', function (t) {
+  const inner = msgpack()
+  const outer = msgpack({ mapExtension: TYPE })
+  function Envelope (value) { this.value = value }
+
+  outer.register(0x42, Envelope, function (envelope) {
+    return inner.encode(envelope.value)
+  }, function (buf) {
+    // Inside the Map extension of the outer decode, a truncated buffer is
+    // still just incomplete for this unrelated decode.
+    let failed
+    try {
+      inner.decode(buf.subarray(0, buf.length - 1))
+    } catch (err) {
+      failed = err
+    }
+    if (!(failed instanceof inner.IncompleteBufferError)) throw new Error('expected an incomplete buffer, got ' + failed)
+    return new Envelope(inner.decode(buf))
+  })
+
+  const value = new Map([['before', 1], ['envelope', new Envelope({ x: [1, 2, 3] })], ['after', new Map([['b', 'c']])]])
+  t.assert.deepStrictEqual(outer.decode(outer.encode([value, value])), [value, value])
+  // and the outer decode still rejects what follows a malformed Map
+  t.assert.throws(function () { outer.decode(Buffer.from([0xd4, TYPE, 0x81, 0x01, 0x02])) }, /exactly one map/)
+})
