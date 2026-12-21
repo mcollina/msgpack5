@@ -189,3 +189,24 @@ test('extension lengths come from binary internal state', function (t) {
   dynamicPack.registerEncoder(function (obj) { return obj === dynamicValue }, function () { return encodedDynamic })
   t.assert.strictEqual(dynamicPack.encode(dynamicValue).toString('hex'), 'd44302')
 })
+
+test('decode with a state normalizes DynamicBuffer chunks', function (t) {
+  const pack = msgpack()
+  const value = { hello: 'world' }
+  const encoded = pack.encode(value)
+
+  // Valid data still decodes when the DynamicBuffer metadata is tampered with.
+  const input = new DynamicBuffer([Buffer.from(encoded)])
+  input.length = 1
+  t.assert.deepStrictEqual(pack.decode(input, { stack: [] }), value)
+
+  // A forged chunk length cannot make DynamicBuffer#slice() hand the decoder
+  // uninitialized bytes.
+  const header = Buffer.from([0xc4, 0x64, 0xaa, 0xbb]) // bin8 claims 100 bytes
+  const chunk = Buffer.from([0xcc])
+  Object.defineProperty(chunk, 'length', { value: 100 })
+  const forged = new DynamicBuffer([header, chunk])
+  t.assert.throws(function () {
+    pack.decode(forged, { stack: [] })
+  }, pack.IncompleteBufferError)
+})
