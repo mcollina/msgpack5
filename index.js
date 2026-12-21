@@ -30,6 +30,12 @@ function msgpack (options) {
     throw new TypeError('protoAction must be "error", "remove", or "ignore"')
   }
 
+  // Both the encoder and the decoder enforce the depth limit.
+  if (options.maxDepth === undefined) options.maxDepth = 100
+  if (!Number.isInteger(options.maxDepth) || options.maxDepth < 0) {
+    throw new TypeError('maxDepth must be a non-negative integer')
+  }
+
   validateMaxLength(options.maxArrayLength, 'maxArrayLength')
   validateMaxLength(options.maxMapLength, 'maxMapLength')
 

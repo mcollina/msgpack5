@@ -96,7 +96,7 @@ options:
 - `mapExtension`, an integer between 0 and 127: the [extension type](https://github.com/msgpack/msgpack/blob/master/spec.md#extension-types) used to encode `Map`s. When set, a `Map` is written as an extension of that type, whose payload is the `Map` as a regular MessagePack map, and decoded back to a `Map` with its keys in the same order, while plain objects keep using the native map format. This is the only way to round-trip data holding both plain objects and `Map`s: `msgpack({ mapExtension: 0x4d })`. Both sides must use the same type, which cannot be passed to `register()` or `registerDecoder()`; other MessagePack implementations see an unknown extension. Unset by default, in which case a `Map` is written as a native map and decoded as a plain object if all its keys are strings (the first such `Map` an instance encodes logs a warning), or as a `Map` otherwise.
 - `maxArrayLength`, a non-negative integer that limits the number of elements in a decoded array. Arrays over the limit throw a `RangeError`. Defaults to no limit beyond the MessagePack format maximum.
 - `maxMapLength`, a non-negative integer that limits the number of entries in a decoded map. Maps over the limit throw a `RangeError`. Defaults to no limit beyond the MessagePack format maximum.
-- `maxDepth`, a non-negative integer that limits how deeply arrays and maps can be nested when decoding. Defaults to 100.
+- `maxDepth`, a non-negative integer that limits how deeply arrays, maps and objects can be nested, both when encoding and when decoding. A value nested deeper throws an `Error` (`Maximum encode depth exceeded` or `Maximum decode depth exceeded`), and so does a value that contains itself. Defaults to 100. The encoder is recursive, so with a limit in the thousands a value nested that deeply can exhaust the JavaScript stack (a `RangeError`) before it reaches the limit; the decoder does not have that problem.
 - `protoAction`, a string which can be `error|ignore|remove` that determines what happens when decoding a plain object with a `__proto__` property which would cause prototype poisoning. `error` (the default when omitted) throws an error, `remove` removes the property, `ignore` (not recommended) allows the property, thereby causing prototype poisoning on the decoded object. Any other value throws a `TypeError`.
 
 -------------------------------------------------------
@@ -104,7 +104,7 @@ options:
 
 ### encode(object)
 
-Encodes `object` in msgpack, returns a `Buffer`.
+Encodes `object` in msgpack, returns a `Buffer`. Throws if arrays, maps and objects are nested in `object` deeper than the `maxDepth` option allows.
 
 -------------------------------------------------------
 <a name="decode"></a>
