@@ -261,6 +261,63 @@ test('incomplete containers resume without decoding elements again', function (t
   t.ok(maxBuffered <= 6, 'only the current incomplete value remains buffered')
   decoder.end()
 })
+
+test('malformed extension payloads are rejected once and not retried', function (t) {
+  const pack = msgpack()
+  let decodeCalls = 0
+
+  function Wrapped (value) {
+    this.value = value
+  }
+
+  pack.register(0x42, Wrapped, function (obj) {
+    return pack.encode(obj.value)
+  }, function (buf) {
+    decodeCalls++
+    return new Wrapped(pack.decode(buf))
+  })
+
+  // A complete ext32 value whose payload is an array still missing an item.
+  const malformed = Buffer.from([0xc9, 0, 0, 0, 2, 0x42, 0x92, 0x01])
+  const cuts = malformed.length + 1
+  t.plan(3 + cuts * 5)
+
+  let directError
+  try {
+    pack.decode(malformed)
+  } catch (err) {
+    directError = err
+  }
+  t.equal(directError && directError.message, 'Malformed extension payload', 'direct decode rejects the payload')
+  t.notOk(directError instanceof pack.IncompleteBufferError, 'direct decode reports a terminal error')
+  t.equal(decodeCalls, 1, 'direct decode invokes the extension decoder once')
+
+  for (let cut = 0; cut <= malformed.length; cut++) {
+    decodeCalls = 0
+    const decoder = pack.decoder()
+    let decoded = 0
+
+    decoder.on('data', function () {
+      decoded++
+    })
+
+    decoder.on('error', function (err) {
+      t.equal(err.message, 'Malformed extension payload', 'cut at ' + cut)
+      t.notOk(err instanceof pack.IncompleteBufferError, 'cut at ' + cut)
+      t.equal(decodeCalls, 1, 'cut at ' + cut)
+    })
+
+    decoder.on('close', function () {
+      t.equal(decoded, 0, 'cut at ' + cut)
+      t.ok(decoder.destroyed, 'cut at ' + cut)
+    })
+
+    if (cut > 0) decoder.write(malformed.slice(0, cut))
+    if (!decoder.destroyed) decoder.write(malformed.slice(cut))
+    for (let i = 0; i < 5 && !decoder.destroyed; i++) decoder.write(Buffer.from([0x01]))
+  }
+})
+
 test('nil processing works', function (t) {
   t.plan(3)
 
