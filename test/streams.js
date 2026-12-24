@@ -528,6 +528,52 @@ test('an extension decoder may call decode while a stream is decoding', async fu
   }
 })
 
+test('a malformed extension payload is rejected once and not retried', async function (t) {
+  const pack = msgpack()
+  let decodeCalls = 0
+
+  function Wrapped (value) {
+    this.value = value
+  }
+
+  pack.register(0x42, Wrapped, function (obj) {
+    return pack.encode(obj.value)
+  }, function (buf) {
+    decodeCalls++
+    return new Wrapped(pack.decode(buf))
+  })
+
+  // A complete ext32 value whose payload is an array still missing an item.
+  const malformed = Buffer.from([0xc9, 0, 0, 0, 2, 0x42, 0x92, 0x01])
+
+  for (const input of [malformed, new DynamicBuffer(malformed)]) {
+    decodeCalls = 0
+    t.assert.throws(function () { pack.decode(input) }, /Malformed extension payload/)
+    t.assert.strictEqual(decodeCalls, 1)
+  }
+
+  for (let cut = 0; cut <= malformed.length; cut++) {
+    decodeCalls = 0
+    const decoder = pack.decoder()
+    const values = collect(decoder)
+    const failed = once(decoder, 'error')
+    const closed = new Promise(resolve => decoder.once('close', resolve))
+
+    if (cut > 0) decoder.write(malformed.subarray(0, cut))
+    if (!decoder.destroyed) decoder.write(malformed.subarray(cut))
+    for (let i = 0; i < 5 && !decoder.destroyed; i++) decoder.write(Buffer.from([0x01]))
+
+    const [err] = await failed
+    await closed
+
+    t.assert.strictEqual(err.message, 'Malformed extension payload', 'cut at ' + cut)
+    t.assert.ok(!(err instanceof pack.IncompleteBufferError), 'cut at ' + cut)
+    t.assert.strictEqual(decodeCalls, 1, 'cut at ' + cut)
+    t.assert.deepStrictEqual(values, [], 'cut at ' + cut)
+    t.assert.ok(decoder.destroyed, 'cut at ' + cut)
+  }
+})
+
 test('every kind of value, in one chunk and one byte at a time', async function (t) {
   const pack = msgpack()
   const manyKeys = {}
